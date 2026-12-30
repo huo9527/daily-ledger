@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>日常开支管理平台</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">¥</div>
+        <div>
+          <div class="brand-title">日常开支</div>
+          <div class="brand-sub">Expense Manager</div>
+        </div>
+      </div>
+      <nav class="nav" id="nav">
+        <button class="nav-item active" data-view="overview"><span class="nav-icon">📊</span>总览看板</button>
+        <button class="nav-item" data-view="add"><span class="nav-icon">➕</span>快速记账</button>
+        <button class="nav-item" data-view="records"><span class="nav-icon">📋</span>开支明细</button>
+        <button class="nav-item" data-view="budget"><span class="nav-icon">🎯</span>预算管理</button>
+        <button class="nav-item" data-view="categories"><span class="nav-icon">🏷️</span>分类管理</button>
+        <button class="nav-item" data-view="sync"><span class="nav-icon">🔄</span>数据与同步</button>
+      </nav>
+      <div class="sidebar-foot">
+        <div class="sync-dot" id="dot"></div>
+        <span id="sync-label">已连接本地服务</span>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 id="view-title">总览看板</h1>
+          <p id="view-desc">掌握每一笔日常开支，预算心中有数</p>
+        </div>
+        <div class="topbar-right">
+          <div class="month-picker">
+            <button id="prev-month" title="上个月">‹</button>
+            <input type="month" id="month-input">
+            <button id="next-month" title="下个月">›</button>
+          </div>
+          <button class="btn btn-primary" id="quick-add-btn">＋ 记一笔</button>
+        </div>
+      </header>
+
+      <div id="toast" class="toast"></div>
+
+      <!-- 总览 -->
+      <section class="view active" id="view-overview">
+        <div id="demo-banner" class="demo-banner hidden">
+          <span>当前包含示例数据，仅供体验。可随时一键清除，不影响真实账目。</span>
+          <button class="btn btn-sm btn-ghost" id="clear-demo-btn">清除示例数据</button>
+        </div>
+        <div class="kpi-grid">
+          <div class="card kpi">
+            <div class="kpi-label">本月总支出</div>
+            <div class="kpi-value" id="kpi-total">¥0.00</div>
+            <div class="kpi-sub" id="kpi-count">0 笔记录</div>
+          </div>
+          <div class="card kpi">
+            <div class="kpi-label">日均支出</div>
+            <div class="kpi-value" id="kpi-avg">¥0.00</div>
+            <div class="kpi-sub" id="kpi-days">按 0 天计</div>
+          </div>
+          <div class="card kpi">
+            <div class="kpi-label">预算剩余</div>
+            <div class="kpi-value" id="kpi-remain">¥0.00</div>
+            <div class="kpi-sub" id="kpi-budget">月度预算 ¥0</div>
+          </div>
+          <div class="card kpi">
+            <div class="kpi-label">环比上月</div>
+            <div class="kpi-value" id="kpi-mom">—</div>
+            <div class="kpi-sub" id="kpi-prev">上月 ¥0.00</div>
+          </div>
+        </div>
+
+        <div class="card budget-card">
+          <div class="card-head">
+            <h2>月度预算进度</h2>
+            <span class="muted" id="budget-pct-text">0%</span>
+          </div>
+          <div class="progress"><div class="progress-fill" id="budget-bar" style="width:0%"></div></div>
+          <div class="progress-foot"><span id="budget-used">已用 ¥0.00</span><span id="budget-left">剩余 ¥0.00</span></div>
+        </div>
+
+        <div class="chart-grid">
+          <div class="card chart-card">
+            <div class="card-head"><h2>分类占比</h2><span class="muted" id="cat-month-label"></span></div>
+            <div class="donut-wrap" id="donut-chart"></div>
+          </div>
+          <div class="card chart-card">
+            <div class="card-head"><h2>本月每日支出</h2><span class="muted">单位：元</span></div>
+            <div class="bar-wrap" id="daily-chart"></div>
+          </div>
+        </div>
+
+        <div class="card chart-card">
+          <div class="card-head"><h2>近 6 个月趋势</h2><span class="muted">单位：元</span></div>
+          <div class="trend-wrap" id="trend-chart"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>最近记录</h2>
+            <button class="btn btn-sm btn-ghost" id="view-all-btn">查看全部 ›</button>
+          </div>
+          <div id="recent-list" class="recent-list"></div>
+        </div>
+      </section>
+
+      <!-- 记一笔 -->
+      <section class="view" id="view-add">
+        <div class="card form-card">
+          <div class="card-head"><h2>记一笔开支</h2><span class="muted">保存后即时同步至服务器</span></div>
+          <form id="expense-form">
+            <div class="amount-box">
+              <span class="currency">¥</span>
+              <input type="number" id="f-amount" step="0.01" min="0.01" placeholder="0.00" required>
+            </div>
+            <div class="quick-amounts">
+              <button type="button" data-amt="10">10</button>
+              <button type="button" data-amt="20">20</button>
+              <button type="button" data-amt="50">50</button>
+              <button type="button" data-amt="100">100</button>
+              <button type="button" data-amt="200">200</button>
+            </div>
+            <div class="form-group">
+              <label>选择分类</label>
+              <div class="cat-chips" id="f-categories"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="f-date">日期</label>
+                <input type="date" id="f-date" required>
+              </div>
+              <div class="form-group">
+                <label for="f-payment">支付方式</label>
+                <select id="f-payment">
+                  <option value="微信">微信</option>
+                  <option value="支付宝">支付宝</option>
+                  <option value="现金">现金</option>
+                  <option value="银行卡">银行卡</option>
+                  <option value="其他">其他</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="f-note">备注（选填）</label>
+              <input type="text" id="f-note" maxlength="200" placeholder="例如：午餐、地铁、超市采购">
+            </div>
+            <input type="hidden" id="f-id">
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary btn-lg" id="submit-expense">保存记录</button>
+              <button type="button" class="btn btn-ghost hidden" id="cancel-edit">取消编辑</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- 明细 -->
+      <section class="view" id="view-records">
+        <div class="card">
+          <div class="card-head"><h2>开支明细</h2><span class="muted" id="records-summary">共 0 笔，合计 ¥0.00</span></div>
+          <div class="filters">
+            <input type="text" id="q-input" placeholder="搜索备注、分类或支付方式…">
+            <select id="cat-filter"><option value="">全部分类</option></select>
+            <button class="btn btn-sm btn-ghost" id="reset-filter">重置</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>日期</th><th>分类</th><th>备注</th><th>支付方式</th><th class="right">金额</th><th class="right">操作</th></tr></thead>
+              <tbody id="records-body"></tbody>
+            </table>
+          </div>
+          <div id="records-empty" class="empty hidden">该条件下暂无开支记录</div>
+        </div>
+      </section>
+
+      <!-- 预算 -->
+      <section class="view" id="view-budget">
+        <div class="card form-card">
+          <div class="card-head"><h2>月度总预算</h2><span class="muted">用于控制当月开支上限</span></div>
+          <div class="inline-form">
+            <label for="monthly-budget">每月预算（元）</label>
+            <input type="number" id="monthly-budget" min="0" step="0.01">
+            <button class="btn btn-primary" id="save-budget">保存预算</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>分类预算执行情况</h2><span class="muted" id="budget-month-label"></span></div>
+          <div id="category-budget-list" class="budget-list"></div>
+        </div>
+      </section>
+
+      <!-- 分类 -->
+      <section class="view" id="view-categories">
+        <div class="card form-card">
+          <div class="card-head"><h2>新增自定义分类</h2></div>
+          <div class="inline-form wrap">
+            <input type="text" id="new-cat-name" placeholder="分类名称" maxlength="20">
+            <input type="text" id="new-cat-icon" placeholder="图标 Emoji" value="📌" maxlength="8" style="max-width:110px">
+            <input type="color" id="new-cat-color" value="#0ea5e9" title="分类颜色">
+            <input type="number" id="new-cat-budget" placeholder="分类预算（选填）" min="0" step="0.01" style="max-width:170px">
+            <button class="btn btn-primary" id="add-category">添加分类</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>已有分类</h2><span class="muted">带预算的分类可在预算页查看执行进度</span></div>
+          <div id="category-list" class="category-grid"></div>
+        </div>
+      </section>
+
+      <!-- 数据与同步 -->
+      <section class="view" id="view-sync">
+        <div class="card form-card">
+          <div class="card-head"><h2>多设备同步设置</h2><span class="muted">让手机与电脑指向同一服务地址</span></div>
+          <div class="inline-form wrap">
+            <label for="server-url">服务器地址</label>
+            <input type="text" id="server-url" placeholder="例如 http://192.168.1.10:3000">
+            <button class="btn btn-primary" id="save-server-url">保存</button>
+            <button class="btn btn-ghost" id="reset-server-url">恢复默认</button>
+          </div>
+          <p class="hint">留空时使用当前站点同源服务。局域网多设备访问时，服务端需以 <code>HOST=0.0.0.0</code> 启动，并可设置 <code>EXPENSE_PIN</code> 口令保护。</p>
+          <div class="sync-status-row">
+            <span id="sync-detail">上次同步：—</span>
+            <button class="btn btn-sm" id="sync-now">立即同步</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>数据导入与导出</h2></div>
+          <div class="action-grid">
+            <button class="btn btn-outline" id="export-csv">⬇ 导出 CSV</button>
+            <button class="btn btn-outline" id="export-json">⬇ 导出 JSON 备份</button>
+            <label class="btn btn-outline file-label">⬆ 导入 CSV / JSON<input type="file" id="import-file" accept=".csv,.json,text/csv,application/json" hidden></label>
+            <button class="btn btn-outline" id="load-demo">✨ 载入示例数据</button>
+          </div>
+          <p class="hint">导入 CSV 需包含「日期,金额,分类,备注,支付方式」列（日期与金额必填）；JSON 支持本平台导出的备份格式。导入默认为追加模式。</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 编辑弹窗 -->
+  <div class="modal-mask hidden" id="edit-modal">
+    <div class="modal">
+      <div class="card-head"><h2>编辑开支记录</h2><button class="icon-btn" id="close-modal">✕</button></div>
+      <form id="edit-form">
+        <div class="form-row">
+          <div class="form-group"><label>金额</label><input type="number" id="e-amount" step="0.01" min="0.01" required></div>
+          <div class="form-group"><label>日期</label><input type="date" id="e-date" required></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>分类</label><select id="e-category"></select></div>
+          <div class="form-group"><label>支付方式</label><select id="e-payment"><option>微信</option><option>支付宝</option><option>现金</option><option>银行卡</option><option>其他</option></select></div>
+        </div>
+        <div class="form-group"><label>备注</label><input type="text" id="e-note" maxlength="200"></div>
+        <input type="hidden" id="e-id">
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">保存修改</button>
+          <button type="button" class="btn btn-ghost" id="cancel-modal">取消</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
