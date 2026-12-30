@@ -1,15 +1,16 @@
 {
-  "name": "daily-expense-manager",
-  "version": "1.0.0",
-  "description": "日常开支管理平台 — 零依赖 Node.js 后端 + 响应式前端，支持预算、统计、导入导出与多设备同步",
+  "name": "daily-ledger",
+  "version": "1.2.0",
+  "description": "日常收支账本 — 零依赖 Node.js 全栈：记账、预算、进项、退货抵扣、月度收支对比与 Excel 明细导出",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js"
+    "dev": "node --watch server.js",
+    "test": "node tests/smoke-test.js"
   },
   "engines": {
     "node": ">=18"
   },
-  "keywords": ["expense", "budget", "bookkeeping", "记账", "开支管理"],
+  "keywords": ["ledger", "bookkeeping", "budget", "记账", "收支账本"],
   "license": "MIT"
 }
