@@ -19,7 +19,7 @@
       <nav class="nav" id="nav">
         <button class="nav-item active" data-view="overview"><span class="nav-icon">📊</span>总览看板</button>
         <button class="nav-item" data-view="add"><span class="nav-icon">➕</span>快速记账</button>
-        <button class="nav-item" data-view="records"><span class="nav-icon">📋</span>开支明细</button>
+        <button class="nav-item" data-view="records"><span class="nav-icon">📋</span>收支明细</button>
         <button class="nav-item" data-view="budget"><span class="nav-icon">🎯</span>预算管理</button>
         <button class="nav-item" data-view="categories"><span class="nav-icon">🏷️</span>分类管理</button>
         <button class="nav-item" data-view="sync"><span class="nav-icon">🔄</span>数据与同步</button>
@@ -34,7 +34,7 @@
       <header class="topbar">
         <div class="topbar-left">
           <h1 id="view-title">总览看板</h1>
-          <p id="view-desc">掌握每一笔日常开支，预算心中有数</p>
+          <p id="view-desc">掌握每一笔收支，预算心中有数</p>
         </div>
         <div class="topbar-right">
           <div class="month-picker">
@@ -56,30 +56,38 @@
         </div>
         <div class="kpi-grid">
           <div class="card kpi">
-            <div class="kpi-label">本月总支出</div>
+            <div class="kpi-label">本月净支出</div>
             <div class="kpi-value" id="kpi-total">¥0.00</div>
             <div class="kpi-sub" id="kpi-count">0 笔记录</div>
           </div>
           <div class="card kpi">
-            <div class="kpi-label">日均支出</div>
-            <div class="kpi-value" id="kpi-avg">¥0.00</div>
-            <div class="kpi-sub" id="kpi-days">按 0 天计</div>
+            <div class="kpi-label">本月进项</div>
+            <div class="kpi-value neg" id="kpi-income">¥0.00</div>
+            <div class="kpi-sub" id="kpi-income-sub">0 笔进项</div>
+          </div>
+          <div class="card kpi">
+            <div class="kpi-label">本月结余</div>
+            <div class="kpi-value" id="kpi-balance">¥0.00</div>
+            <div class="kpi-sub" id="kpi-savings">储蓄率 —</div>
           </div>
           <div class="card kpi">
             <div class="kpi-label">预算剩余</div>
             <div class="kpi-value" id="kpi-remain">¥0.00</div>
             <div class="kpi-sub" id="kpi-budget">月度预算 ¥0</div>
           </div>
-          <div class="card kpi">
-            <div class="kpi-label">环比上月</div>
-            <div class="kpi-value" id="kpi-mom">—</div>
-            <div class="kpi-sub" id="kpi-prev">上月 ¥0.00</div>
+        </div>
+
+        <div class="card compare-card">
+          <div class="card-head">
+            <h2>本月 vs 上月收支对比</h2>
+            <span class="muted" id="compare-month-label"></span>
           </div>
+          <div class="compare-grid" id="compare-grid"></div>
         </div>
 
         <div class="card budget-card">
           <div class="card-head">
-            <h2>月度预算进度</h2>
+            <h2>月度预算进度（按净支出计算）</h2>
             <span class="muted" id="budget-pct-text">0%</span>
           </div>
           <div class="progress"><div class="progress-fill" id="budget-bar" style="width:0%"></div></div>
@@ -88,17 +96,17 @@
 
         <div class="chart-grid">
           <div class="card chart-card">
-            <div class="card-head"><h2>分类占比</h2><span class="muted" id="cat-month-label"></span></div>
+            <div class="card-head"><h2>支出分类占比</h2><span class="muted" id="cat-month-label"></span></div>
             <div class="donut-wrap" id="donut-chart"></div>
           </div>
           <div class="card chart-card">
-            <div class="card-head"><h2>本月每日支出</h2><span class="muted">单位：元</span></div>
+            <div class="card-head"><h2>本月每日净支出</h2><span class="muted">单位：元</span></div>
             <div class="bar-wrap" id="daily-chart"></div>
           </div>
         </div>
 
         <div class="card chart-card">
-          <div class="card-head"><h2>近 6 个月趋势</h2><span class="muted">单位：元</span></div>
+          <div class="card-head"><h2>近 6 个月收支对比</h2><span class="muted">蓝色＝净支出 · 绿色＝进项</span></div>
           <div class="trend-wrap" id="trend-chart"></div>
         </div>
 
@@ -114,7 +122,12 @@
       <!-- 记一笔 -->
       <section class="view" id="view-add">
         <div class="card form-card">
-          <div class="card-head"><h2>记一笔开支</h2><span class="muted">保存后即时同步至服务器</span></div>
+          <div class="card-head"><h2>记一笔</h2><span class="muted">保存后即时同步至服务器</span></div>
+          <div class="type-tabs" id="type-tabs">
+            <button type="button" class="type-tab active" data-type="expense">💸 支出</button>
+            <button type="button" class="type-tab" data-type="income">💰 进项</button>
+            <button type="button" class="type-tab" data-type="refund">↩️ 退货抵扣</button>
+          </div>
           <form id="expense-form">
             <div class="amount-box">
               <span class="currency">¥</span>
@@ -127,8 +140,12 @@
               <button type="button" data-amt="100">100</button>
               <button type="button" data-amt="200">200</button>
             </div>
+            <div class="form-group" id="f-refund-wrap" hidden>
+              <label for="f-refund-of">关联原支出（选填，用于自动抵消该笔支出）</label>
+              <select id="f-refund-of"><option value="">不关联（仅记退款）</option></select>
+            </div>
             <div class="form-group">
-              <label>选择分类</label>
+              <label id="f-cat-label">选择分类</label>
               <div class="cat-chips" id="f-categories"></div>
             </div>
             <div class="form-row">
@@ -136,11 +153,12 @@
                 <label for="f-date">日期</label>
                 <input type="date" id="f-date" required>
               </div>
-              <div class="form-group">
+              <div class="form-group" id="f-payment-group">
                 <label for="f-payment">支付方式</label>
                 <select id="f-payment">
                   <option value="微信">微信</option>
                   <option value="支付宝">支付宝</option>
+                  <option value="信用卡">信用卡</option>
                   <option value="现金">现金</option>
                   <option value="银行卡">银行卡</option>
                   <option value="其他">其他</option>
@@ -149,12 +167,11 @@
             </div>
             <div class="form-group">
               <label for="f-note">备注（选填）</label>
-              <input type="text" id="f-note" maxlength="200" placeholder="例如：午餐、地铁、超市采购">
+              <input type="text" id="f-note" maxlength="200" placeholder="例如：工资发放、朋友转账、网购退货">
             </div>
             <input type="hidden" id="f-id">
             <div class="form-actions">
               <button type="submit" class="btn btn-primary btn-lg" id="submit-expense">保存记录</button>
-              <button type="button" class="btn btn-ghost hidden" id="cancel-edit">取消编辑</button>
             </div>
           </form>
         </div>
@@ -163,26 +180,32 @@
       <!-- 明细 -->
       <section class="view" id="view-records">
         <div class="card">
-          <div class="card-head"><h2>开支明细</h2><span class="muted" id="records-summary">共 0 笔，合计 ¥0.00</span></div>
+          <div class="card-head"><h2>收支明细</h2><span class="muted" id="records-summary">共 0 笔</span></div>
           <div class="filters">
             <input type="text" id="q-input" placeholder="搜索备注、分类或支付方式…">
+            <select id="type-filter">
+              <option value="">全部类型</option>
+              <option value="expense">支出</option>
+              <option value="income">进项</option>
+              <option value="refund">退货抵扣</option>
+            </select>
             <select id="cat-filter"><option value="">全部分类</option></select>
             <button class="btn btn-sm btn-ghost" id="reset-filter">重置</button>
           </div>
           <div class="table-wrap">
             <table class="data-table">
-              <thead><tr><th>日期</th><th>分类</th><th>备注</th><th>支付方式</th><th class="right">金额</th><th class="right">操作</th></tr></thead>
+              <thead><tr><th>日期</th><th>类型</th><th>分类</th><th>备注</th><th>支付方式</th><th class="right">金额</th><th class="right">操作</th></tr></thead>
               <tbody id="records-body"></tbody>
             </table>
           </div>
-          <div id="records-empty" class="empty hidden">该条件下暂无开支记录</div>
+          <div id="records-empty" class="empty hidden">该条件下暂无记录</div>
         </div>
       </section>
 
       <!-- 预算 -->
       <section class="view" id="view-budget">
         <div class="card form-card">
-          <div class="card-head"><h2>月度总预算</h2><span class="muted">用于控制当月开支上限</span></div>
+          <div class="card-head"><h2>月度总预算</h2><span class="muted">按净支出（支出减退货抵扣）计算</span></div>
           <div class="inline-form">
             <label for="monthly-budget">每月预算（元）</label>
             <input type="number" id="monthly-budget" min="0" step="0.01">
@@ -200,16 +223,21 @@
         <div class="card form-card">
           <div class="card-head"><h2>新增自定义分类</h2></div>
           <div class="inline-form wrap">
+            <select id="new-cat-kind" style="max-width:120px"><option value="expense">支出分类</option><option value="income">进项分类</option></select>
             <input type="text" id="new-cat-name" placeholder="分类名称" maxlength="20">
             <input type="text" id="new-cat-icon" placeholder="图标 Emoji" value="📌" maxlength="8" style="max-width:110px">
             <input type="color" id="new-cat-color" value="#0ea5e9" title="分类颜色">
-            <input type="number" id="new-cat-budget" placeholder="分类预算（选填）" min="0" step="0.01" style="max-width:170px">
+            <input type="number" id="new-cat-budget" placeholder="支出预算（选填）" min="0" step="0.01" style="max-width:165px">
             <button class="btn btn-primary" id="add-category">添加分类</button>
           </div>
         </div>
         <div class="card">
-          <div class="card-head"><h2>已有分类</h2><span class="muted">带预算的分类可在预算页查看执行进度</span></div>
+          <div class="card-head"><h2>支出分类</h2><span class="muted">带预算的分类可在预算页查看执行进度</span></div>
           <div id="category-list" class="category-grid"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>进项分类</h2><span class="muted">用于统计工资、转账收入、报销等</span></div>
+          <div id="income-category-list" class="category-grid"></div>
         </div>
       </section>
 
@@ -237,7 +265,7 @@
             <label class="btn btn-outline file-label">⬆ 导入 CSV / JSON<input type="file" id="import-file" accept=".csv,.json,text/csv,application/json" hidden></label>
             <button class="btn btn-outline" id="load-demo">✨ 载入示例数据</button>
           </div>
-          <p class="hint">导入 CSV 需包含「日期,金额,分类,备注,支付方式」列（日期与金额必填）；JSON 支持本平台导出的备份格式。导入默认为追加模式。</p>
+          <p class="hint">CSV 列：日期,类型(支出/进项/退款),金额,分类,备注,支付方式,关联单号；旧版无「类型」列的 CSV 默认按支出导入。JSON 支持本平台备份格式。</p>
         </div>
       </section>
     </main>
@@ -246,7 +274,7 @@
   <!-- 编辑弹窗 -->
   <div class="modal-mask hidden" id="edit-modal">
     <div class="modal">
-      <div class="card-head"><h2>编辑开支记录</h2><button class="icon-btn" id="close-modal">✕</button></div>
+      <div class="card-head"><h2>编辑记录</h2><button class="icon-btn" id="close-modal">✕</button></div>
       <form id="edit-form">
         <div class="form-row">
           <div class="form-group"><label>金额</label><input type="number" id="e-amount" step="0.01" min="0.01" required></div>
@@ -254,13 +282,35 @@
         </div>
         <div class="form-row">
           <div class="form-group"><label>分类</label><select id="e-category"></select></div>
-          <div class="form-group"><label>支付方式</label><select id="e-payment"><option>微信</option><option>支付宝</option><option>现金</option><option>银行卡</option><option>其他</option></select></div>
+          <div class="form-group"><label>支付方式</label><select id="e-payment"><option>微信</option><option>支付宝</option><option>信用卡</option><option>现金</option><option>银行卡</option><option>其他</option></select></div>
         </div>
         <div class="form-group"><label>备注</label><input type="text" id="e-note" maxlength="200"></div>
         <input type="hidden" id="e-id">
         <div class="form-actions">
           <button type="submit" class="btn btn-primary">保存修改</button>
           <button type="button" class="btn btn-ghost" id="cancel-modal">取消</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 退货抵扣弹窗 -->
+  <div class="modal-mask hidden" id="refund-modal">
+    <div class="modal">
+      <div class="card-head"><h2>退货 / 退款抵扣</h2><button class="icon-btn" id="close-refund">✕</button></div>
+      <p class="hint" id="refund-original" style="margin:0 0 14px"></p>
+      <form id="refund-form">
+        <div class="form-row">
+          <div class="form-group"><label>退款金额</label><input type="number" id="r-amount" step="0.01" min="0.01" required></div>
+          <div class="form-group"><label>退款日期</label><input type="date" id="r-date" required></div>
+        </div>
+        <div class="form-group"><label>退款去向（选填）</label><select id="r-payment"><option>微信</option><option>支付宝</option><option>信用卡</option><option>现金</option><option>银行卡</option><option>其他</option></select></div>
+        <div class="form-group"><label>说明</label><input type="text" id="r-note" maxlength="200" placeholder="例如：网购退货退款"></div>
+        <input type="hidden" id="r-of">
+        <input type="hidden" id="r-category">
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">确认抵扣</button>
+          <button type="button" class="btn btn-ghost" id="cancel-refund">取消</button>
         </div>
       </form>
     </div>

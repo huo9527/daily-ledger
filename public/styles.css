@@ -234,6 +234,45 @@ button { cursor: pointer; }
 }
 .modal { background: var(--surface); border-radius: 16px; padding: 22px 24px; width: 100%; max-width: 480px; }
 
+/* 收支类型与对比 */
+.type-tabs { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+.type-tab {
+  border: 1px solid var(--border); background: #fafbfd; border-radius: 10px;
+  padding: 9px 16px; font-weight: 600; font-size: 13px; color: var(--text-2);
+}
+.type-tab:hover { border-color: var(--primary); }
+.type-tab.active { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
+.type-tab[data-type="income"].active { background: var(--success-soft); border-color: var(--success); color: var(--success); }
+.type-tab[data-type="refund"].active { background: #fff7ed; border-color: #f97316; color: #c2410c; }
+
+.type-badge {
+  display: inline-block; padding: 2px 8px; border-radius: 6px;
+  font-size: 11px; font-weight: 600; white-space: nowrap;
+}
+.type-badge.expense { background: #eef2ff; color: #4f46e5; }
+.type-badge.income { background: var(--success-soft); color: var(--success); }
+.type-badge.refund { background: #fff7ed; color: #c2410c; }
+.amount-expense { color: var(--text); }
+.amount-income { color: var(--success); }
+.amount-refund { color: #c2410c; }
+.offset-tag { display: inline-block; margin-left: 6px; font-size: 11px; color: #c2410c; background: #fff7ed; padding: 1px 6px; border-radius: 5px; }
+
+.compare-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.compare-box { border: 1px solid var(--border); border-radius: 11px; padding: 14px 16px; background: #fafbfe; }
+.compare-title { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
+.compare-cur { font-size: 20px; font-weight: 700; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
+.compare-prev { font-size: 11px; color: var(--muted); margin-bottom: 8px; }
+.compare-bars { display: flex; flex-direction: column; gap: 4px; }
+.mini-bar-row { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--muted); }
+.mini-bar { height: 6px; border-radius: 99px; background: #e9ecf4; flex: 1; overflow: hidden; }
+.mini-bar > span { display: block; height: 100%; border-radius: 99px; }
+.mini-bar .cur { background: #6366f1; }
+.mini-bar .prev { background: #cbd5e1; }
+
+@media (max-width: 760px) {
+  .compare-grid { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 1024px) {
   .kpi-grid { grid-template-columns: repeat(2, 1fr); }
   .chart-grid { grid-template-columns: 1fr; }

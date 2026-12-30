@@ -18,18 +18,26 @@ const DB_FILE = path.join(DATA_DIR, 'db.json')
 const PORT = Number(process.env.PORT) || 3000
 const HOST = process.env.HOST || '127.0.0.1'
 const PIN = process.env.EXPENSE_PIN || ''
-const VERSION = '1.0.0'
+const VERSION = '1.1.0'
+
+const PAYMENT_METHODS = ['微信', '支付宝', '信用卡', '现金', '银行卡', '其他']
 
 const DEFAULT_CATEGORIES = [
-  { id: 'cat-food', name: '餐饮', icon: '🍜', color: '#f97316', budget: 1200 },
-  { id: 'cat-transport', name: '交通', icon: '🚇', color: '#3b82f6', budget: 300 },
-  { id: 'cat-shopping', name: '购物', icon: '🛍️', color: '#ec4899', budget: 800 },
-  { id: 'cat-housing', name: '居住', icon: '🏠', color: '#8b5cf6', budget: 2000 },
-  { id: 'cat-fun', name: '娱乐', icon: '🎬', color: '#14b8a6', budget: 400 },
-  { id: 'cat-medical', name: '医疗', icon: '💊', color: '#ef4444', budget: 200 },
-  { id: 'cat-study', name: '学习', icon: '📚', color: '#6366f1', budget: 300 },
-  { id: 'cat-social', name: '人情', icon: '🎁', color: '#eab308', budget: 300 },
-  { id: 'cat-other', name: '其他', icon: '📦', color: '#64748b', budget: 200 }
+  { id: 'cat-food', name: '餐饮', icon: '🍜', color: '#f97316', budget: 1200, kind: 'expense' },
+  { id: 'cat-transport', name: '交通', icon: '🚇', color: '#3b82f6', budget: 300, kind: 'expense' },
+  { id: 'cat-shopping', name: '购物', icon: '🛍️', color: '#ec4899', budget: 800, kind: 'expense' },
+  { id: 'cat-housing', name: '居住', icon: '🏠', color: '#8b5cf6', budget: 2000, kind: 'expense' },
+  { id: 'cat-fun', name: '娱乐', icon: '🎬', color: '#14b8a6', budget: 400, kind: 'expense' },
+  { id: 'cat-medical', name: '医疗', icon: '💊', color: '#ef4444', budget: 200, kind: 'expense' },
+  { id: 'cat-study', name: '学习', icon: '📚', color: '#6366f1', budget: 300, kind: 'expense' },
+  { id: 'cat-social', name: '人情', icon: '🎁', color: '#eab308', budget: 300, kind: 'expense' },
+  { id: 'cat-other', name: '其他', icon: '📦', color: '#64748b', budget: 200, kind: 'expense' },
+  { id: 'inc-salary', name: '工资', icon: '💰', color: '#059669', budget: 0, kind: 'income' },
+  { id: 'inc-transfer', name: '转账收入', icon: '📥', color: '#0ea5e9', budget: 0, kind: 'income' },
+  { id: 'inc-reimburse', name: '报销', icon: '🧾', color: '#14b8a6', budget: 0, kind: 'income' },
+  { id: 'inc-invest', name: '理财收益', icon: '📈', color: '#8b5cf6', budget: 0, kind: 'income' },
+  { id: 'inc-parttime', name: '兼职', icon: '💼', color: '#f59e0b', budget: 0, kind: 'income' },
+  { id: 'inc-other', name: '其他收入', icon: '✨', color: '#64748b', budget: 0, kind: 'income' }
 ]
 
 function nowIso() {
@@ -42,7 +50,7 @@ function uid(prefix) {
 
 function emptyDb() {
   return {
-    version: 1,
+    version: 2,
     updatedAt: nowIso(),
     expenses: [],
     categories: DEFAULT_CATEGORIES.map(c => ({ ...c, builtIn: true, updatedAt: nowIso(), deleted: false })),
@@ -56,11 +64,21 @@ function loadDb() {
     const raw = fs.readFileSync(DB_FILE, 'utf8')
     const parsed = JSON.parse(raw)
     const base = emptyDb()
+    // 兼容旧版本：补齐类型字段与默认进项分类
+    const existingCats = Array.isArray(parsed.categories) ? parsed.categories : []
+    const mergedCats = existingCats.map(c => ({ ...c, kind: c.kind === 'income' ? 'income' : 'expense' }))
+    for (const def of DEFAULT_CATEGORIES) {
+      if (!mergedCats.some(c => c.name === def.name && c.kind === def.kind)) {
+        mergedCats.push({ ...def, builtIn: true, updatedAt: nowIso(), deleted: false })
+      }
+    }
+    const expenses = (Array.isArray(parsed.expenses) ? parsed.expenses : [])
+      .map(e => ({ ...e, type: ['expense', 'income', 'refund'].includes(e.type) ? e.type : 'expense' }))
     return {
-      version: parsed.version || 1,
+      version: 2,
       updatedAt: parsed.updatedAt || nowIso(),
-      expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
-      categories: Array.isArray(parsed.categories) && parsed.categories.length ? parsed.categories : base.categories,
+      expenses,
+      categories: mergedCats,
       settings: { ...base.settings, ...(parsed.settings || {}) }
     }
   } catch (err) {
@@ -166,23 +184,32 @@ function readBody(req) {
 }
 
 function normalizeExpense(input, existing) {
+  const type = input.type !== undefined ? input.type : (existing && existing.type) || 'expense'
+  if (!['expense', 'income', 'refund'].includes(type)) {
+    throw new Error('交易类型仅支持 expense（支出）、income（进项）、refund（退款抵扣）')
+  }
   const amount = Number(input.amount !== undefined ? input.amount : existing && existing.amount)
   if (!Number.isFinite(amount) || amount <= 0 || amount > 1e9) {
     throw new Error('金额必须是大于 0 的数字')
   }
   const date = input.date !== undefined ? input.date : existing && existing.date
   if (!isValidDate(date)) throw new Error('日期格式应为 YYYY-MM-DD')
-  const category = String(input.category !== undefined ? input.category : existing && existing.category || '其他').trim()
+  const kind = type === 'income' ? 'income' : 'expense'
+  const fallback = kind === 'income' ? '其他收入' : '其他'
+  const category = String(input.category !== undefined ? input.category : (existing && existing.category) || fallback).trim()
   if (!category) throw new Error('分类不能为空')
   const note = String(input.note !== undefined ? input.note : existing && existing.note || '').trim().slice(0, 200)
   const payment = String(input.payment !== undefined ? input.payment : existing && existing.payment || '').trim().slice(0, 30)
+  const refundOf = input.refundOf !== undefined ? (input.refundOf || null) : ((existing && existing.refundOf) || null)
   return {
     id: existing ? existing.id : (input.id && typeof input.id === 'string' ? input.id : uid('exp')),
+    type,
     amount: round2(amount),
     category,
     date,
     note,
     payment,
+    refundOf,
     demo: Boolean(input.demo !== undefined ? input.demo : existing && existing.demo),
     createdAt: existing ? existing.createdAt : (input.createdAt || nowIso()),
     updatedAt: input.updatedAt || nowIso(),
@@ -190,16 +217,17 @@ function normalizeExpense(input, existing) {
   }
 }
 
-function ensureCategory(name) {
-  const found = activeCategories().find(c => c.name === name)
+function ensureCategory(name, kind = 'expense') {
+  const found = activeCategories().find(c => c.name === name && c.kind === kind)
   if (found) return found
   const colors = ['#0ea5e9', '#f59e0b', '#10b981', '#8b5cf6', '#f43f5e']
   const created = {
     id: uid('cat'),
     name,
     icon: '📌',
-    color: colors[activeCategories().length % colors.length],
+    color: kind === 'income' ? '#059669' : colors[activeCategories().length % colors.length],
     budget: 0,
+    kind,
     builtIn: false,
     updatedAt: nowIso(),
     deleted: false
@@ -208,22 +236,49 @@ function ensureCategory(name) {
   return created
 }
 
-function summaryFor(month) {
+function monthStats(month) {
   const list = activeExpenses().filter(e => e.date.startsWith(month))
-  const total = round2(list.reduce((s, e) => s + e.amount, 0))
+  const grossExpense = round2(list.filter(e => e.type === 'expense').reduce((s, e) => s + e.amount, 0))
+  const refund = round2(list.filter(e => e.type === 'refund').reduce((s, e) => s + e.amount, 0))
+  const income = round2(list.filter(e => e.type === 'income').reduce((s, e) => s + e.amount, 0))
+  const netExpense = round2(grossExpense - refund)
+  return { list, grossExpense, refund, income, netExpense, balance: round2(income - netExpense) }
+}
+
+function summaryFor(month) {
+  const { list, grossExpense, refund, income, netExpense, balance } = monthStats(month)
+  const total = Math.max(0, netExpense)
   const byCategoryMap = new Map()
+  const byIncomeMap = new Map()
   const dailyMap = new Map()
   for (const e of list) {
-    byCategoryMap.set(e.category, round2((byCategoryMap.get(e.category) || 0) + e.amount))
-    dailyMap.set(e.date, round2((dailyMap.get(e.date) || 0) + e.amount))
+    if (e.type === 'expense') {
+      byCategoryMap.set(e.category, round2((byCategoryMap.get(e.category) || 0) + e.amount))
+      dailyMap.set(e.date, round2((dailyMap.get(e.date) || 0) + e.amount))
+    } else if (e.type === 'refund') {
+      byCategoryMap.set(e.category, round2((byCategoryMap.get(e.category) || 0) - e.amount))
+      dailyMap.set(e.date, round2((dailyMap.get(e.date) || 0) - e.amount))
+    } else if (e.type === 'income') {
+      byIncomeMap.set(e.category, round2((byIncomeMap.get(e.category) || 0) + e.amount))
+    }
   }
   const byCategory = [...byCategoryMap.entries()]
+    .filter(([, amount]) => amount > 0)
     .map(([name, amount]) => ({
       name,
       amount,
       percent: total ? round2((amount / total) * 100) : 0,
-      color: (activeCategories().find(c => c.name === name) || {}).color || '#64748b',
-      icon: (activeCategories().find(c => c.name === name) || {}).icon || '📌'
+      color: (activeCategories().find(c => c.name === name && c.kind === 'expense') || {}).color || '#64748b',
+      icon: (activeCategories().find(c => c.name === name && c.kind === 'expense') || {}).icon || '📌'
+    }))
+    .sort((a, b) => b.amount - a.amount)
+  const byIncomeCategory = [...byIncomeMap.entries()]
+    .map(([name, amount]) => ({
+      name,
+      amount,
+      percent: income ? round2((amount / income) * 100) : 0,
+      color: (activeCategories().find(c => c.name === name && c.kind === 'income') || {}).color || '#059669',
+      icon: (activeCategories().find(c => c.name === name && c.kind === 'income') || {}).icon || '💰'
     }))
     .sort((a, b) => b.amount - a.amount)
 
@@ -233,24 +288,43 @@ function summaryFor(month) {
   const daily = []
   for (let d = 1; d <= days; d++) {
     const key = `${month}-${String(d).padStart(2, '0')}`
-    daily.push({ date: key, day: d, amount: dailyMap.get(key) || 0 })
+    daily.push({ date: key, day: d, amount: Math.max(0, dailyMap.get(key) || 0) })
   }
   const budget = Number(db.settings.monthlyBudget) || 0
-  const prevMonth = shiftMonth(month, -1)
-  const prevTotal = round2(activeExpenses().filter(e => e.date.startsWith(prevMonth)).reduce((s, e) => s + e.amount, 0))
+  const prev = monthStats(shiftMonth(month, -1))
+  const offsets = {}
+  for (const e of activeExpenses()) {
+    if (e.type === 'refund' && e.refundOf) {
+      offsets[e.refundOf] = round2((offsets[e.refundOf] || 0) + e.amount)
+    }
+  }
+  const momPct = (cur, pre) => pre ? round2(((cur - pre) / pre) * 100) : null
   return {
     month,
     total,
+    grossExpense,
+    refund,
+    income,
+    balance,
+    savingsRate: income ? round2((balance / income) * 100) : null,
     count: list.length,
+    expenseCount: list.filter(e => e.type === 'expense').length,
+    incomeCount: list.filter(e => e.type === 'income').length,
+    refundCount: list.filter(e => e.type === 'refund').length,
     avgDaily: round2(total / Math.max(1, elapsedDays)),
     elapsedDays,
     budget,
     budgetRemaining: round2(budget - total),
     budgetUsage: budget ? round2((total / budget) * 100) : 0,
-    prevMonthTotal: prevTotal,
-    momChange: prevTotal ? round2(((total - prevTotal) / prevTotal) * 100) : null,
+    prevMonthTotal: prev.netExpense,
+    prevMonthIncome: prev.income,
+    prevMonthBalance: prev.balance,
+    momChange: momPct(total, prev.netExpense),
+    incomeMomChange: momPct(income, prev.income),
     byCategory,
-    daily
+    byIncomeCategory,
+    daily,
+    offsets
   }
 }
 
@@ -290,14 +364,23 @@ function parseCsv(text) {
   const iCategory = idx(['category', '分类'])
   const iNote = idx(['note', '备注', '说明'])
   const iPayment = idx(['payment', '支付方式'])
+  const iType = idx(['type', '类型'])
+  const iRef = idx(['refundof', '关联单号', '关联原支出'])
   if (iDate < 0 || iAmount < 0) throw new Error('CSV 必须包含「日期」和「金额」列（或 date、amount）')
-  return rows.slice(1).map(r => ({
-    date: (r[iDate] || '').trim().replace(/\//g, '-'),
-    amount: Number(String(r[iAmount] || '').replace(/[¥,\s]/g, '')),
-    category: iCategory >= 0 ? (r[iCategory] || '').trim() || '其他' : '其他',
-    note: iNote >= 0 ? (r[iNote] || '').trim() : '',
-    payment: iPayment >= 0 ? (r[iPayment] || '').trim() : ''
-  }))
+  return rows.slice(1).map(r => {
+    const rawType = iType >= 0 ? (r[iType] || '').trim().toLowerCase() : ''
+    const type = ['income', '进项', '收入'].includes(rawType) ? 'income'
+      : ['refund', '退款', '退货'].includes(rawType) ? 'refund' : 'expense'
+    return {
+      date: (r[iDate] || '').trim().replace(/\//g, '-'),
+      amount: Number(String(r[iAmount] || '').replace(/[¥,\s]/g, '')),
+      category: iCategory >= 0 ? (r[iCategory] || '').trim() || (type === 'income' ? '其他收入' : '其他') : (type === 'income' ? '其他收入' : '其他'),
+      note: iNote >= 0 ? (r[iNote] || '').trim() : '',
+      payment: iPayment >= 0 ? (r[iPayment] || '').trim() : '',
+      type,
+      refundOf: iRef >= 0 ? (r[iRef] || '').trim() || null : null
+    }
+  })
 }
 
 function handleApi(req, res, url) {
@@ -328,6 +411,7 @@ function handleApi(req, res, url) {
     if (method === 'GET') {
       const month = url.searchParams.get('month')
       const category = url.searchParams.get('category')
+      const type = url.searchParams.get('type')
       const q = (url.searchParams.get('q') || '').trim().toLowerCase()
       const from = url.searchParams.get('from')
       const to = url.searchParams.get('to')
@@ -337,11 +421,17 @@ function handleApi(req, res, url) {
         list = list.filter(e => e.date.startsWith(month))
       }
       if (category) list = list.filter(e => e.category === category)
+      if (type && ['expense', 'income', 'refund'].includes(type)) list = list.filter(e => (e.type || 'expense') === type)
       if (from) list = list.filter(e => e.date >= from)
       if (to) list = list.filter(e => e.date <= to)
       if (q) list = list.filter(e => (e.note || '').toLowerCase().includes(q) || e.category.toLowerCase().includes(q) || (e.payment || '').toLowerCase().includes(q))
       list.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
-      return sendJson(res, 200, { ok: true, total: list.length, sum: round2(list.reduce((s, e) => s + e.amount, 0)), items: list })
+      return sendJson(res, 200, {
+        ok: true,
+        total: list.length,
+        sum: round2(list.reduce((s, e) => s + (e.type === 'expense' ? e.amount : -e.amount), 0)),
+        items: list
+      })
     }
     if (method === 'DELETE' && url.searchParams.get('demo') === '1') {
       return (async () => {
@@ -355,7 +445,10 @@ function handleApi(req, res, url) {
       return readBody(req).then(async body => {
         try {
           const item = normalizeExpense(body)
-          ensureCategory(item.category)
+          if (item.refundOf && !db.expenses.some(e => e.id === item.refundOf && e.type !== 'refund')) {
+            throw new Error('关联的原支出记录不存在')
+          }
+          ensureCategory(item.category, item.type === 'income' ? 'income' : 'expense')
           const existing = db.expenses.find(e => e.id === item.id)
           if (existing) Object.assign(existing, item)
           else db.expenses.push(item)
@@ -375,7 +468,10 @@ function handleApi(req, res, url) {
       return readBody(req).then(async body => {
         try {
           const item = normalizeExpense(body, existing)
-          ensureCategory(item.category)
+          if (item.refundOf && !db.expenses.some(e => e.id === item.refundOf && e.id !== id && e.type !== 'refund')) {
+            throw new Error('关联的原支出记录不存在')
+          }
+          ensureCategory(item.category, item.type === 'income' ? 'income' : 'expense')
           Object.assign(existing, item)
           await saveDb()
           return sendJson(res, 200, { ok: true, item })
@@ -408,7 +504,8 @@ function handleApi(req, res, url) {
     const items = []
     for (let i = months - 1; i >= 0; i--) {
       const m = shiftMonth(end, -i)
-      items.push({ month: m, total: summaryFor(m).total })
+      const s = summaryFor(m)
+      items.push({ month: m, total: s.total, expense: s.grossExpense, refund: s.refund, income: s.income, balance: s.balance })
     }
     return sendJson(res, 200, { ok: true, items })
   }
@@ -418,14 +515,16 @@ function handleApi(req, res, url) {
     if (method === 'POST') {
       return readBody(req).then(async body => {
         const name = String(body.name || '').trim().slice(0, 20)
+        const kind = body.kind === 'income' ? 'income' : 'expense'
         if (!name) return fail(res, 400, '分类名称不能为空')
-        if (activeCategories().some(c => c.name === name)) return fail(res, 409, '分类已存在')
+        if (activeCategories().some(c => c.name === name && c.kind === kind)) return fail(res, 409, '该类型下分类已存在')
         const item = {
           id: uid('cat'),
           name,
-          icon: String(body.icon || '📌').slice(0, 8),
-          color: /^#[0-9a-fA-F]{6}$/.test(body.color) ? body.color : '#64748b',
-          budget: Math.max(0, Number(body.budget) || 0),
+          icon: String(body.icon || (kind === 'income' ? '💰' : '📌')).slice(0, 8),
+          color: /^#[0-9a-fA-F]{6}$/.test(body.color) ? body.color : (kind === 'income' ? '#059669' : '#64748b'),
+          budget: kind === 'income' ? 0 : Math.max(0, Number(body.budget) || 0),
+          kind,
           builtIn: false,
           updatedAt: nowIso(),
           deleted: false
@@ -447,7 +546,7 @@ function handleApi(req, res, url) {
         if (body.name !== undefined) {
           const name = String(body.name).trim().slice(0, 20)
           if (!name) return fail(res, 400, '分类名称不能为空')
-          if (activeCategories().some(c => c.name === name && c.id !== id)) return fail(res, 409, '分类名称已被占用')
+          if (activeCategories().some(c => c.name === name && c.kind === existing.kind && c.id !== id)) return fail(res, 409, '分类名称已被占用')
           existing.name = name
         }
         if (body.icon !== undefined) existing.icon = String(body.icon).slice(0, 8)
@@ -498,8 +597,11 @@ function handleApi(req, res, url) {
       })
       return res.end(JSON.stringify({ version: 1, exportedAt: nowIso(), expenses: list, categories: activeCategories(), settings: db.settings }, null, 2))
     }
-    const lines = ['日期,金额,分类,备注,支付方式']
-    for (const e of list) lines.push([e.date, e.amount, e.category, e.note, e.payment].map(csvEscape).join(','))
+    const lines = ['日期,类型,金额,分类,备注,支付方式,关联单号']
+    const typeLabel = { expense: '支出', income: '进项', refund: '退款' }
+    for (const e of list) {
+      lines.push([e.date, typeLabel[e.type || 'expense'] || '支出', e.amount, e.category, e.note, e.payment, e.refundOf || ''].map(csvEscape).join(','))
+    }
     res.writeHead(200, {
       'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': `attachment; filename="expenses-${currentMonth()}.csv"`
@@ -528,7 +630,7 @@ function handleApi(req, res, url) {
         let added = 0
         for (const raw of items) {
           const item = normalizeExpense(raw)
-          ensureCategory(item.category)
+          ensureCategory(item.category, item.type === 'income' ? 'income' : 'expense')
           const existing = db.expenses.find(e => e.id === item.id)
           if (existing) Object.assign(existing, item)
           else db.expenses.push(item)

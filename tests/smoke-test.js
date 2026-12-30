@@ -20,28 +20,44 @@ function assert(cond, msg) {
 
 ;(async () => {
   const health = await req('/api/health')
-  assert(health.ok === true, '健康检查')
+  assert(health.ok === true && health.version === '1.1.0', '健康检查与版本')
   console.log('✓ /api/health', health.version)
 
   const today = new Date().toLocaleDateString('sv-SE')
   const month = today.slice(0, 7)
-  const created = await req('/api/expenses', {
+  const base = (await req(`/api/summary?month=${month}`)).summary
+
+  const expense = await req('/api/expenses', {
     method: 'POST',
-    body: JSON.stringify({ amount: 38.5, category: '餐饮', date: today, note: '冒烟测试午餐', payment: '微信' })
+    body: JSON.stringify({ type: 'expense', amount: 200, category: '购物', date: today, note: '冒烟测试网购', payment: '信用卡' })
   })
-  const id = created.item.id
-  assert(created.item.amount === 38.5, '新增金额回读')
-  console.log('✓ POST /api/expenses', id)
+  const expenseId = expense.item.id
+  assert(expense.item.type === 'expense' && expense.item.payment === '信用卡', '信用卡支出')
+  console.log('✓ POST 支出（信用卡）', expenseId)
 
-  const list = await req(`/api/expenses?month=${month}&q=%E5%86%92%E7%83%9F`)
-  assert(list.items.some(e => e.id === id), '条件查询命中')
-  console.log('✓ GET /api/expenses 筛选命中', list.total)
+  const income = await req('/api/expenses', {
+    method: 'POST',
+    body: JSON.stringify({ type: 'income', amount: 8000, category: '工资', date: today, note: '冒烟测试工资' })
+  })
+  assert(income.item.type === 'income' && income.item.category === '工资', '进项工资')
+  console.log('✓ POST 进项（工资）', income.item.id)
 
-  const updated = await req(`/api/expenses/${id}`, {
+  const refund = await req('/api/expenses', {
+    method: 'POST',
+    body: JSON.stringify({ type: 'refund', amount: 50, category: '购物', date: today, refundOf: expenseId, note: '部分退货' })
+  })
+  assert(refund.item.refundOf === expenseId, '退款关联原支出')
+  console.log('✓ POST 退款抵扣', refund.item.id)
+
+  const list = await req(`/api/expenses?month=${month}&type=refund`)
+  assert(list.items.some(e => e.id === refund.item.id), '按类型筛选')
+  console.log('✓ GET /api/expenses?type=refund')
+
+  const updated = await req(`/api/expenses/${expenseId}`, {
     method: 'PUT',
-    body: JSON.stringify({ amount: 42.8, note: '冒烟测试更新' })
+    body: JSON.stringify({ amount: 220, note: '冒烟测试更新' })
   })
-  assert(updated.item.amount === 42.8 && updated.item.note === '冒烟测试更新', '更新回读')
+  assert(updated.item.amount === 220 && updated.item.type === 'expense', '更新保留类型')
   console.log('✓ PUT /api/expenses/:id')
 
   const settings = await req('/api/settings', { method: 'PUT', body: JSON.stringify({ monthlyBudget: 5000 }) })
@@ -49,36 +65,50 @@ function assert(cond, msg) {
   console.log('✓ PUT /api/settings')
 
   const summary = await req(`/api/summary?month=${month}`)
-  assert(summary.summary.total >= 42.8 && summary.summary.byCategory.length > 0, '汇总统计')
-  assert(summary.summary.daily.length >= 28, '每日序列')
-  console.log('✓ GET /api/summary', summary.summary.total, summary.summary.count)
+  const s = summary.summary
+  assert(s.grossExpense - base.grossExpense === 220 && s.refund - base.refund === 50 && s.total - base.total === 170, '净支出 = 支出 - 退款')
+  assert(s.income - base.income === 8000 && s.balance - base.balance === 7830, '进项与结余')
+  assert(s.offsets[expenseId] === 50, '原支出抵扣映射')
+  assert(typeof s.prevMonthTotal === 'number' && 'momChange' in s, '月度对比字段')
+  console.log('✓ GET /api/summary 净支出/进项/结余/抵扣', s.total, s.income, s.balance)
 
   const trend = await req('/api/trend?months=6')
-  assert(trend.items.length === 6, '6 个月趋势')
-  console.log('✓ GET /api/trend')
+  assert(trend.items.length === 6 && trend.items[5].income === s.income && trend.items[5].total === s.total, '收支趋势')
+  console.log('✓ GET /api/trend 收支双序列')
 
   const csv = await req('/api/export?format=csv')
-  assert(csv.includes('日期,金额,分类,备注,支付方式'), 'CSV 导出')
+  assert(csv.includes('日期,类型,金额,分类,备注,支付方式,关联单号'), 'CSV 新表头')
+  assert(csv.includes('信用卡') && csv.includes('进项') && csv.includes('退款'), 'CSV 含新类型与支付方式')
   console.log('✓ GET /api/export?format=csv')
 
   const imported = await req('/api/import', {
     method: 'POST',
-    body: JSON.stringify({ format: 'csv', content: '日期,金额,分类,备注,支付方式\n' + today + ',15.5,交通,测试公交,支付宝', mode: 'append' })
+    body: JSON.stringify({ format: 'csv', content: '日期,类型,金额,分类,备注,支付方式\n' + today + ',进项,10.5,转账收入,测试收款,微信\n' + today + ',支出,8,交通,测试公交,信用卡', mode: 'append' })
   })
-  assert(imported.imported === 1, 'CSV 导入')
-  console.log('✓ POST /api/import')
+  assert(imported.imported === 2, 'CSV 导入类型列')
+  console.log('✓ POST /api/import（含类型列）')
+
+  const oldCsv = await req('/api/import', {
+    method: 'POST',
+    body: JSON.stringify({ format: 'csv', content: '日期,金额,分类,备注,支付方式\n' + today + ',12,餐饮,旧版格式,微信', mode: 'append' })
+  })
+  assert(oldCsv.imported === 1, '兼容旧版 CSV')
+  console.log('✓ POST /api/import（兼容旧版无类型列）')
 
   const sync = await req('/api/sync', { method: 'POST', body: JSON.stringify({}) })
-  assert(Array.isArray(sync.expenses) && sync.expenses.length >= 2, '同步推送')
+  assert(Array.isArray(sync.expenses) && sync.expenses.length >= 6, '同步推送')
   console.log('✓ POST /api/sync', sync.expenses.length)
 
-  const del = await req(`/api/expenses/${id}?hard=1`, { method: 'DELETE' })
-  assert(del.ok === true, '删除记录')
-  const csvExp = await req('/api/export?format=csv')
-  const rows = csvExp.trim().split(/\r?\n/).filter(r => r.includes('测试公交'))
-  assert(rows.length === 1, '清理测试记录后剩余导入记录')
-  await req('/api/expenses?demo=1', { method: 'DELETE' })
-  console.log('✓ DELETE 与示例数据清理')
+  await cleanup()
+  console.log('✓ DELETE 与测试数据清理')
 
   console.log('\n全部冒烟测试通过 ✅')
 })().catch(err => { console.error('测试失败 ❌', err); process.exit(1) })
+
+async function cleanup() {
+  const all = await req('/api/state')
+  const targets = all.expenses.filter(e => !e.demo && (
+    (e.note && (e.note.includes('冒烟测试') || e.note === '部分退货' || e.note === '测试公交' || e.note === '测试收款' || e.note === '旧版格式'))
+  ))
+  for (const e of targets) await req(`/api/expenses/${e.id}?hard=1`, { method: 'DELETE' })
+}
