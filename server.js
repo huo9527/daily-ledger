@@ -10,6 +10,7 @@ const http = require('http')
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
+const { buildXlsx } = require('./xlsx')
 
 const ROOT = __dirname
 const PUBLIC_DIR = path.join(ROOT, 'public')
@@ -585,6 +586,163 @@ function handleApi(req, res, url) {
         return sendJson(res, 200, { ok: true, settings: db.settings })
       }).catch(err => fail(res, 400, err.message))
     }
+  }
+
+  if (p === '/api/export/xlsx' && method === 'GET') {
+    const month = url.searchParams.get('month') || ''
+    const type = url.searchParams.get('type') || ''
+    const category = url.searchParams.get('category') || ''
+    const q = (url.searchParams.get('q') || '').trim().toLowerCase()
+    const from = url.searchParams.get('from') || ''
+    const to = url.searchParams.get('to') || ''
+    let list = activeExpenses()
+    if (month) {
+      if (!isValidMonth(month)) return fail(res, 400, 'month 格式应为 YYYY-MM')
+      list = list.filter(e => e.date.startsWith(month))
+    }
+    if (type && ['expense', 'income', 'refund'].includes(type)) list = list.filter(e => (e.type || 'expense') === type)
+    if (category) list = list.filter(e => e.category === category)
+    if (from) list = list.filter(e => e.date >= from)
+    if (to) list = list.filter(e => e.date <= to)
+    if (q) list = list.filter(e => (e.note || '').toLowerCase().includes(q) || e.category.toLowerCase().includes(q) || (e.payment || '').toLowerCase().includes(q))
+    list.sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt))
+
+    const allOffsets = {}
+    for (const e of activeExpenses()) {
+      if (e.type === 'refund' && e.refundOf) allOffsets[e.refundOf] = round2((allOffsets[e.refundOf] || 0) + e.amount)
+    }
+    const typeLabel = { expense: '支出', income: '进项', refund: '退款' }
+    const direction = { expense: '− 支出', income: '+ 进项', refund: '+ 退款抵扣' }
+
+    const detailRows = list.map((e, i) => {
+      const t = e.type || 'expense'
+      return [i + 1, e.date, typeLabel[t] || '支出', e.category, e.amount,
+        direction[t] || '− 支出', e.note || '', e.payment || '', e.refundOf || '', t === 'expense' ? (allOffsets[e.id] || 0) : '']
+    })
+    const grossExpense = round2(list.filter(e => (e.type || 'expense') === 'expense').reduce((s, e) => s + e.amount, 0))
+    const refundTotal = round2(list.filter(e => e.type === 'refund').reduce((s, e) => s + e.amount, 0))
+    const incomeTotal = round2(list.filter(e => e.type === 'income').reduce((s, e) => s + e.amount, 0))
+    const netExpense = round2(grossExpense - refundTotal)
+    const balance = round2(incomeTotal - netExpense)
+    const footerRow = (label, amount) => ['', '', { v: label, s: 4 }, '', { v: amount, s: 6 }, '', '', '', '', '']
+    detailRows.push(footerRow('支出合计', grossExpense))
+    detailRows.push(footerRow('退款抵扣', refundTotal))
+    detailRows.push(footerRow('净支出', netExpense))
+    detailRows.push(footerRow('进项合计', incomeTotal))
+    detailRows.push(footerRow('结余（进项−净支出）', balance))
+
+    const months = [...new Set([...activeExpenses().map(e => e.date.slice(0, 7)), currentMonth()])].sort().reverse()
+    const monthlyRows = months.map(m => {
+      const s = summaryFor(m)
+      return [m, s.grossExpense, s.refund, s.total, s.income, s.balance,
+        s.savingsRate === null ? '' : { v: s.savingsRate / 100, s: 5 },
+        s.budget, s.budget ? { v: s.budgetUsage / 100, s: 5 } : '']
+    })
+
+    const scopeMonth = month || currentMonth()
+    const scopeSum = summaryFor(scopeMonth)
+    const scopeList = activeExpenses().filter(e => e.date.startsWith(scopeMonth))
+    const expGrossMap = new Map(), expRefundMap = new Map(), incMap = new Map()
+    for (const e of scopeList) {
+      if ((e.type || 'expense') === 'expense') expGrossMap.set(e.category, round2((expGrossMap.get(e.category) || 0) + e.amount))
+      else if (e.type === 'refund') expRefundMap.set(e.category, round2((expRefundMap.get(e.category) || 0) + e.amount))
+      else if (e.type === 'income') incMap.set(e.category, round2((incMap.get(e.category) || 0) + e.amount))
+    }
+    const catRows = []
+    for (const c of activeCategories().filter(c => c.kind === 'expense')) {
+      const gross = expGrossMap.get(c.name) || 0
+      const ref = expRefundMap.get(c.name) || 0
+      const net = round2(gross - ref)
+      if (!gross && !ref && !c.budget) continue
+      catRows.push(['支出', c.name, gross, ref, net,
+        { v: scopeSum.total ? net / scopeSum.total : 0, s: 5 }, c.budget || ''])
+    }
+    for (const c of activeCategories().filter(c => c.kind === 'income')) {
+      const inc = incMap.get(c.name) || 0
+      if (!inc) continue
+      catRows.push(['进项', c.name, '', '', inc, { v: scopeSum.income ? inc / scopeSum.income : 0, s: 5 }, ''])
+    }
+
+    const infoRows = [
+      ['生成时间', new Date().toLocaleString('zh-CN')],
+      ['筛选月份', month || '全部月份（分类汇总按当前月）'],
+      ['筛选类型', type ? (typeLabel[type] || type) : '全部'],
+      ['筛选分类', category || '全部分类'],
+      ['关键词', q || '无'],
+      ['导出记录数', list.length],
+      ['支出合计', grossExpense],
+      ['退款抵扣', refundTotal],
+      ['净支出', netExpense],
+      ['进项合计', incomeTotal],
+      ['结余', balance],
+      ['储蓄率', incomeTotal ? { v: balance / incomeTotal, s: 5 } : '—'],
+      ['说明', '净支出 = 支出合计 − 退款抵扣；结余 = 进项合计 − 净支出；预算与分类占比均按净支出计算。']
+    ]
+
+    const money = { width: 15, style: 2 }
+    const center = { width: 12, style: 3 }
+    const sheets = [
+      {
+        name: '收支明细',
+        autoFilter: true,
+        columns: [
+          { header: '序号', width: 7, style: 3 },
+          { header: '日期', width: 14, style: 3 },
+          { header: '类型', width: 10, style: 3 },
+          { header: '分类', width: 14 },
+          { header: '金额', ...money },
+          { header: '收支方向', width: 14, style: 3 },
+          { header: '备注', width: 28 },
+          { header: '支付方式', width: 12, style: 3 },
+          { header: '关联原支出', width: 18, style: 3 },
+          { header: '原支出已抵扣', ...money }
+        ],
+        rows: detailRows
+      },
+      {
+        name: '月度汇总',
+        columns: [
+          { header: '月份', width: 12, style: 3 },
+          { header: '支出合计', ...money },
+          { header: '退款抵扣', ...money },
+          { header: '净支出', ...money },
+          { header: '进项合计', ...money },
+          { header: '结余', ...money },
+          { header: '储蓄率', width: 12, style: 5 },
+          { header: '月度预算', ...money },
+          { header: '预算使用率', width: 13, style: 5 }
+        ],
+        rows: monthlyRows
+      },
+      {
+        name: `分类汇总-${scopeMonth}`,
+        columns: [
+          { header: '类别', width: 10, style: 3 },
+          { header: '分类', width: 16 },
+          { header: '支出合计', ...money },
+          { header: '退款抵扣', ...money },
+          { header: '净额', ...money },
+          { header: '占比', width: 12, style: 5 },
+          { header: '预算', ...money }
+        ],
+        rows: catRows
+      },
+      {
+        name: '导出说明',
+        freezeHeader: false,
+        columns: [{ header: '项目', width: 20 }, { header: '内容', width: 70 }],
+        rows: infoRows
+      }
+    ]
+    const file = buildXlsx(sheets)
+    const tag = month || currentMonth()
+    res.writeHead(200, {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="expenses-detail-${tag}.xlsx"; filename*=UTF-8''${encodeURIComponent(`日常开支明细_${tag}.xlsx`)}`,
+      'Content-Length': file.length,
+      'Cache-Control': 'no-store'
+    })
+    return res.end(file)
   }
 
   if (p === '/api/export' && method === 'GET') {

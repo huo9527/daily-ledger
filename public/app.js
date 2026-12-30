@@ -604,6 +604,18 @@ function bindEvents() {
     } catch (err) { toast(err.message, true) }
   })
 
+  $('export-xlsx').addEventListener('click', () => {
+    toast('正在生成 Excel 明细（含月度与分类汇总）…')
+    window.location.href = state.apiBase + '/api/export/xlsx'
+  })
+  $('export-xlsx-filtered').addEventListener('click', () => {
+    const params = new URLSearchParams({ month: state.month })
+    if (state.filters.type) params.set('type', state.filters.type)
+    if (state.filters.category) params.set('category', state.filters.category)
+    if (state.filters.q.trim()) params.set('q', state.filters.q.trim())
+    toast('正在导出当前筛选的表格明细…')
+    window.location.href = state.apiBase + '/api/export/xlsx?' + params.toString()
+  })
   $('export-csv').addEventListener('click', () => { window.location.href = state.apiBase + '/api/export?format=csv' })
   $('export-json').addEventListener('click', () => { window.location.href = state.apiBase + '/api/export?format=json' })
   $('import-file').addEventListener('change', async e => {

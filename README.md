@@ -45,7 +45,7 @@ HOST=0.0.0.0 PORT=3000 EXPENSE_PIN=your-pin node server.js
 - **收支明细**：按月份、类型、分类、关键词筛选；编辑、删除、一键「退货抵扣」
 - **预算管理**：月度总预算 + 支出分类预算，超支红色预警
 - **分类管理**：支出分类与进项分类分别维护图标、颜色、预算
-- **数据与同步**：CSV/JSON 导入导出、一键载入/清除示例数据、增量同步、自定义服务器地址
+- **数据与同步**：**Excel 表格明细导出（含月度汇总、分类汇总、导出说明，支持按当前筛选条件导出）**、CSV/JSON 导入导出、一键载入/清除示例数据、增量同步、自定义服务器地址
 
 ## 数据存储
 
@@ -67,6 +67,7 @@ HOST=0.0.0.0 PORT=3000 EXPENSE_PIN=your-pin node server.js
 | `GET /api/trend?months=6&end=YYYY-MM` | 近 N 个月收支双序列趋势 |
 | `GET/POST /api/categories`、`PUT/DELETE /api/categories/:id` | 分类管理（`kind`: expense / income） |
 | `GET/PUT /api/settings` | 月度预算等设置 |
+| `GET /api/export/xlsx?month=&type=&category=&q=` | 导出 Excel 明细（4 个工作表：收支明细、月度汇总、分类汇总、导出说明） |
 | `GET /api/export?format=csv\|json` | 导出数据 |
 | `POST /api/import` | 导入 `{format, content, mode}` |
 | `GET /api/sync?since=<ISO>` | 拉取增量变更 |
@@ -84,6 +85,7 @@ node tests/smoke-test.js [baseUrl]
 
 ```
 ├── server.js          # 后端服务与 REST API
+├── xlsx.js            # 零依赖 .xlsx 生成器
 ├── package.json
 ├── public/
 │   ├── index.html     # 页面结构

@@ -19,6 +19,7 @@ function assert(cond, msg) {
 }
 
 ;(async () => {
+  try {
   const health = await req('/api/health')
   assert(health.ok === true && health.version === '1.1.0', '健康检查与版本')
   console.log('✓ /api/health', health.version)
@@ -66,8 +67,9 @@ function assert(cond, msg) {
 
   const summary = await req(`/api/summary?month=${month}`)
   const s = summary.summary
-  assert(s.grossExpense - base.grossExpense === 220 && s.refund - base.refund === 50 && s.total - base.total === 170, '净支出 = 支出 - 退款')
-  assert(s.income - base.income === 8000 && s.balance - base.balance === 7830, '进项与结余')
+  const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100
+  assert(r2(s.grossExpense - base.grossExpense) === 220 && r2(s.refund - base.refund) === 50 && r2(s.total - base.total) === 170, '净支出 = 支出 - 退款')
+  assert(r2(s.income - base.income) === 8000 && r2(s.balance - base.balance) === 7830, '进项与结余')
   assert(s.offsets[expenseId] === 50, '原支出抵扣映射')
   assert(typeof s.prevMonthTotal === 'number' && 'momChange' in s, '月度对比字段')
   console.log('✓ GET /api/summary 净支出/进项/结余/抵扣', s.total, s.income, s.balance)
@@ -80,6 +82,12 @@ function assert(cond, msg) {
   assert(csv.includes('日期,类型,金额,分类,备注,支付方式,关联单号'), 'CSV 新表头')
   assert(csv.includes('信用卡') && csv.includes('进项') && csv.includes('退款'), 'CSV 含新类型与支付方式')
   console.log('✓ GET /api/export?format=csv')
+
+  const xlsxRes = await fetch(`${BASE}/api/export/xlsx?month=${month}&type=refund`)
+  const xlsxBuf = Buffer.from(await xlsxRes.arrayBuffer())
+  assert(xlsxRes.status === 200 && xlsxBuf.slice(0, 2).toString() === 'PK' && xlsxBuf.length > 1500, 'XLSX 导出为有效 ZIP')
+  assert(xlsxRes.headers.get('content-type').includes('spreadsheetml.sheet'), 'XLSX MIME 类型')
+  console.log('✓ GET /api/export/xlsx', xlsxBuf.length, 'bytes')
 
   const imported = await req('/api/import', {
     method: 'POST',
@@ -103,6 +111,10 @@ function assert(cond, msg) {
   console.log('✓ DELETE 与测试数据清理')
 
   console.log('\n全部冒烟测试通过 ✅')
+  } catch (err) {
+    await cleanup().catch(() => {})
+    throw err
+  }
 })().catch(err => { console.error('测试失败 ❌', err); process.exit(1) })
 
 async function cleanup() {

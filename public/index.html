@@ -180,7 +180,13 @@
       <!-- 明细 -->
       <section class="view" id="view-records">
         <div class="card">
-          <div class="card-head"><h2>收支明细</h2><span class="muted" id="records-summary">共 0 笔</span></div>
+          <div class="card-head">
+            <h2>收支明细</h2>
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+              <span class="muted" id="records-summary">共 0 笔</span>
+              <button class="btn btn-sm btn-outline" id="export-xlsx-filtered">⬇ 导出表格明细</button>
+            </div>
+          </div>
           <div class="filters">
             <input type="text" id="q-input" placeholder="搜索备注、分类或支付方式…">
             <select id="type-filter">
@@ -260,6 +266,7 @@
         <div class="card">
           <div class="card-head"><h2>数据导入与导出</h2></div>
           <div class="action-grid">
+            <button class="btn btn-outline" id="export-xlsx">⬇ 导出 Excel 明细（含汇总）</button>
             <button class="btn btn-outline" id="export-csv">⬇ 导出 CSV</button>
             <button class="btn btn-outline" id="export-json">⬇ 导出 JSON 备份</button>
             <label class="btn btn-outline file-label">⬆ 导入 CSV / JSON<input type="file" id="import-file" accept=".csv,.json,text/csv,application/json" hidden></label>
